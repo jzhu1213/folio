@@ -24,6 +24,9 @@ export type IllustrationName =
   | 'category:entertainment'
   | 'category:personal-care'
   | 'category:miscellaneous'
+  | 'goal:travel'
+  | 'goal:tech'
+  | 'goal:emergency-fund'
   | 'empty:history-ledger'
 
 export const ILLUSTRATION_LABELS: Record<IllustrationName, string> = {
@@ -36,6 +39,9 @@ export const ILLUSTRATION_LABELS: Record<IllustrationName, string> = {
   'category:entertainment': 'Entertainment ticket',
   'category:personal-care': 'Personal care bottle',
   'category:miscellaneous': 'Miscellaneous parcel',
+  'goal:travel': 'Suitcase',
+  'goal:tech': 'Laptop',
+  'goal:emergency-fund': 'Shield',
   'empty:history-ledger': 'Open ledger with a coin',
 }
 
@@ -125,6 +131,33 @@ const Miscellaneous: IllustrationArt = () => (
   </>
 )
 
+/** A compact suitcase with one accent luggage tag for travel goals. */
+const GoalTravel: IllustrationArt = () => (
+  <>
+    <path d="M12 19h24v18H12z" />
+    <path d="M19 19v-4h10v4M12 26h24M17 37v3M31 37v3" />
+    <rect x="27" y="28" width="4" height="5" rx="1" fill="var(--accent)" stroke="var(--accent)" />
+  </>
+)
+
+/** A spare laptop silhouette with one accent status light for tech goals. */
+const GoalTech: IllustrationArt = () => (
+  <>
+    <rect x="12" y="14" width="24" height="17" rx="2" />
+    <path d="M9 35h30l-3-4H12z" />
+    <circle cx="24" cy="27" r="1.5" fill="var(--accent)" stroke="var(--accent)" />
+  </>
+)
+
+/** A calm shield silhouette with one accent centre mark for emergency funds. */
+const GoalEmergencyFund: IllustrationArt = () => (
+  <>
+    <path d="M24 11l12 5v9c0 8-5 12-12 15-7-3-12-7-12-15v-9z" />
+    <path d="M24 15v18" />
+    <circle cx="24" cy="27" r="2" fill="var(--accent)" stroke="var(--accent)" />
+  </>
+)
+
 /** An open ledger with one accent coin, reserved for an encouraging history empty state. */
 const HistoryLedger: IllustrationArt = () => (
   <>
@@ -146,6 +179,9 @@ export const ILLUSTRATION_REGISTRY: Record<IllustrationName, IllustrationArt> = 
   'category:entertainment': Entertainment,
   'category:personal-care': PersonalCare,
   'category:miscellaneous': Miscellaneous,
+  'goal:travel': GoalTravel,
+  'goal:tech': GoalTech,
+  'goal:emergency-fund': GoalEmergencyFund,
   'empty:history-ledger': HistoryLedger,
 }
 

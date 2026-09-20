@@ -1,11 +1,12 @@
 "use client"
 
-import { useState, useEffect, useCallback, useMemo } from "react"
+import { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import { motion, AnimatePresence } from 'motion/react'
 import { springs, timings, useReducedMotion } from "@/lib/animations"
 import { Card } from "@/components/ui/Card"
 import { EmptyState } from "@/components/ui/EmptyState"
 import { Icon } from "@/components/ui/Icon"
+import { Illustration } from "@/components/ui/illustrations/Illustration"
 import { GoalEditSheet } from "./GoalEditSheet"
 import { GoalContributeSheet } from "./GoalContributeSheet"
 import { SaveUpPlanSheet } from "./SaveUpPlanSheet"
@@ -17,9 +18,10 @@ import {
   removeAutoContributeRule,
   type AutoContributeRule,
 } from "@/lib/autoContributeUtils"
+import { loadPausedGoalIds, pauseGoal, resumeGoal } from "@/lib/goalPausePreferences"
 import type { Goal } from "@/types"
 import type { SavingsAccount } from "@/types/folio"
-import { goalProgress, isGoalComplete } from "@/lib/goalUtils"
+import { goalProgress, isGoalComplete, isGoalPaused, resolveGoalIllustration } from "@/lib/goalUtils"
 import { getLinkedAccountForGoal } from "@/lib/goalInvestingUtils"
 import { SharedGoalSheet } from "./SharedGoalSheet"
 import { FONT_FAMILY, spacing, typography, fontWeights } from '@/styles/typography'
@@ -85,13 +87,16 @@ interface GoalCardProps {
   monthlyIncome: number
   /** Linked savings account (if goal has linkedAccountId), for real balance display */
   linkedAccount?: SavingsAccount
+  paused: boolean
   onContribute: (goal: Goal) => void
   onEdit: (goal: Goal) => void
   onDelete: (goal: Goal) => void
   onShare: (goal: Goal) => void
+  onPause: (goal: Goal) => void
+  onResume: (goal: Goal) => void
 }
 
-function GoalCard({ goal, reducedMotion, monthlyIncome, linkedAccount, onContribute, onEdit, onDelete, onShare }: GoalCardProps) {
+function GoalCard({ goal, reducedMotion, monthlyIncome, linkedAccount, paused, onContribute, onEdit, onDelete, onShare, onPause, onResume }: GoalCardProps) {
   // When backed by a savings account, use the account balance for progress
   const effectiveCurrentAmount = linkedAccount ? linkedAccount.balance : goal.currentAmount
   const effectiveGoal = linkedAccount ? { ...goal, currentAmount: effectiveCurrentAmount } : goal
@@ -101,6 +106,9 @@ function GoalCard({ goal, reducedMotion, monthlyIncome, linkedAccount, onContrib
   const fillColor = complete ? "var(--success)" : "var(--accent)"
   const shared = !!goal.isShared
   const participants = goal.participants || []
+  const goalIllustration = resolveGoalIllustration(goal)
+  const [milestoneBurst, setMilestoneBurst] = useState<number | null>(null)
+  const previousPctRef = useRef(pct)
 
   // Compute deadline feasibility when a target date is set
   const deadlineInfo = useMemo(
@@ -116,6 +124,20 @@ function GoalCard({ goal, reducedMotion, monthlyIncome, linkedAccount, onContrib
     const t = setTimeout(() => setConfirmingDelete(false), 4000)
     return () => clearTimeout(t)
   }, [confirmingDelete])
+
+  useEffect(() => {
+    const previousPct = previousPctRef.current
+    previousPctRef.current = pct
+
+    const crossedMilestone = [25, 50, 75].find(
+      milestone => previousPct < milestone && pct >= milestone
+    )
+    if (reducedMotion || crossedMilestone === undefined) return
+
+    setMilestoneBurst(crossedMilestone)
+    const timeout = setTimeout(() => setMilestoneBurst(null), 800)
+    return () => clearTimeout(timeout)
+  }, [pct, reducedMotion])
 
   return (
     <Card
@@ -136,9 +158,13 @@ function GoalCard({ goal, reducedMotion, monthlyIncome, linkedAccount, onContrib
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: spacing.sm, minWidth: 0 }}>
-          <span style={{ fontSize: typography.headline.fontSize, lineHeight: 1, flexShrink: 0 }} aria-hidden="true">
-            {goal.emoji}
-          </span>
+          {goalIllustration ? (
+            <Illustration name={goalIllustration} size={28} style={{ flexShrink: 0 }} />
+          ) : (
+            <span style={{ fontSize: typography.headline.fontSize, lineHeight: 1, flexShrink: 0 }} aria-hidden="true">
+              {goal.emoji}
+            </span>
+          )}
           <div style={{ minWidth: 0 }}>
             <span
               style={{
@@ -150,9 +176,26 @@ function GoalCard({ goal, reducedMotion, monthlyIncome, linkedAccount, onContrib
                 textOverflow: "ellipsis",
                 whiteSpace: "nowrap",
               }}
-            >
-              {goal.name}
-            </span>
+              >
+                {goal.name}
+                {paused && (
+                  <span
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      marginInlineStart: spacing.xs,
+                      padding: "1px 6px",
+                      borderRadius: radius.min,
+                      background: fills[3],
+                      color: "var(--muted)",
+                      fontSize: typography.caption.fontSize,
+                      fontWeight: fontWeights.medium,
+                    }}
+                  >
+                    Paused
+                  </span>
+                )}
+              </span>
             {goal.targetDate && !complete && (
               <span
                 style={{
@@ -208,6 +251,7 @@ function GoalCard({ goal, reducedMotion, monthlyIncome, linkedAccount, onContrib
           background: "var(--fill-06)",
           overflow: "hidden",
           marginBottom: deadlineInfo && !complete ? 8 : 12,
+          position: "relative",
         }}
       >
         <motion.div
@@ -222,6 +266,46 @@ function GoalCard({ goal, reducedMotion, monthlyIncome, linkedAccount, onContrib
             transformOrigin: "left center",
           }}
         />
+        {[25, 50, 75].map(milestone => (
+          <span
+            key={milestone}
+            aria-hidden="true"
+            style={{
+              position: "absolute",
+              top: 0,
+              bottom: 0,
+              left: `${milestone}%`,
+              width: 2,
+              background: pct >= milestone ? "var(--surface)" : fills[3],
+              opacity: pct >= milestone ? 0.8 : 0.45,
+              transform: "translateX(-50%)",
+            }}
+          />
+        ))}
+        <AnimatePresence>
+          {!reducedMotion && milestoneBurst !== null && (
+            <motion.span
+              key={milestoneBurst}
+              aria-hidden="true"
+              initial={{ opacity: 0, scale: 0.5 }}
+              animate={{ opacity: 1, scale: 1.25 }}
+              exit={{ opacity: 0, scale: 1.75 }}
+              transition={springs.snappy}
+              style={{
+                position: "absolute",
+                left: `${milestoneBurst}%`,
+                top: "50%",
+                color: "var(--surface)",
+                fontSize: typography.caption.fontSize,
+                lineHeight: 1,
+                pointerEvents: "none",
+                transform: "translate(-50%, -50%)",
+              }}
+            >
+              ✦
+            </motion.span>
+          )}
+        </AnimatePresence>
       </div>
 
       {/* ── Deadline feasibility message (progressive disclosure) ─────────── */}
@@ -284,7 +368,7 @@ function GoalCard({ goal, reducedMotion, monthlyIncome, linkedAccount, onContrib
 
       {/* ── Actions ───────────────────────────────────────────────────────── */}
       <div style={{ display: "flex", alignItems: "center", gap: spacing.xs }}>
-        {!complete && (
+        {!complete && !paused && (
           <motion.button
             onClick={() => onContribute(goal)}
             whileTap={{ scale: reducedMotion ? 1 : 0.97 }}
@@ -304,6 +388,29 @@ function GoalCard({ goal, reducedMotion, monthlyIncome, linkedAccount, onContrib
             aria-label={`Add money to ${goal.name}`}
           >
             Add money
+          </motion.button>
+        )}
+
+        {paused && (
+          <motion.button
+            onClick={() => onResume(goal)}
+            whileTap={{ scale: reducedMotion ? 1 : 0.97 }}
+            transition={springs.snappy}
+            style={{
+              flex: 1,
+              padding: "9px 0",
+              fontSize: typography['body-sm'].fontSize,
+              fontWeight: fontWeights.semibold,
+              fontFamily: FONT_FAMILY,
+              color: "var(--accent)",
+              background: "var(--accent-muted)",
+              border: `1px solid ${colorRamp.accent[300]}`,
+              borderRadius: radius.control,
+              cursor: "pointer",
+            }}
+            aria-label={`Resume ${goal.name}`}
+          >
+            Resume
           </motion.button>
         )}
 
@@ -328,6 +435,30 @@ function GoalCard({ goal, reducedMotion, monthlyIncome, linkedAccount, onContrib
             aria-label={`${shared ? "Manage" : "Share"} ${goal.name}`}
           >
             {shared ? "👥" : "Share"}
+          </motion.button>
+        )}
+
+        {!confirmingDelete && !paused && !complete && (
+          <motion.button
+            onClick={() => onPause(goal)}
+            whileTap={{ scale: reducedMotion ? 1 : 0.97 }}
+            transition={springs.snappy}
+            style={{
+              flex: "0 0 auto",
+              padding: "9px 10px",
+              fontSize: typography['body-sm'].fontSize,
+              fontWeight: fontWeights.medium,
+              fontFamily: FONT_FAMILY,
+              color: "var(--sub)",
+              background: fills[4],
+              border: "1px solid var(--border)",
+              borderRadius: radius.control,
+              cursor: "pointer",
+              lineHeight: 1,
+            }}
+            aria-label={`Pause ${goal.name}`}
+          >
+            ⏸
           </motion.button>
         )}
 
@@ -462,6 +593,7 @@ export function GoalsScreen({
   const [contributeGoal, setContributeGoal] = useState<Goal | null>(null)
   const [saveUpOpen, setSaveUpOpen] = useState(false)
   const [sharedGoal, setSharedGoal] = useState<Goal | null>(null)
+  const [pausedGoalIds, setPausedGoalIds] = useState<string[]>([])
 
   // ── Partition goals into active vs completed ───────────────────────────────
   const { activeGoals, completedGoals } = useMemo(() => {
@@ -500,6 +632,20 @@ export function GoalsScreen({
 
   const handleShare = useCallback((goal: Goal) => {
     setSharedGoal(goal)
+  }, [])
+
+  useEffect(() => {
+    setPausedGoalIds(loadPausedGoalIds())
+  }, [])
+
+  const handlePauseGoal = useCallback((goal: Goal) => {
+    pauseGoal(goal.id)
+    setPausedGoalIds(current => current.includes(goal.id) ? current : [...current, goal.id])
+  }, [])
+
+  const handleResumeGoal = useCallback((goal: Goal) => {
+    resumeGoal(goal.id)
+    setPausedGoalIds(current => current.filter(id => id !== goal.id))
   }, [])
 
   const closeGoalSheet = useCallback(() => setGoalSheet(null), [])
@@ -612,10 +758,13 @@ export function GoalsScreen({
                   reducedMotion={prefersReducedMotion}
                   monthlyIncome={monthlyIncome}
                   linkedAccount={getLinkedAccountForGoal(goal, savingsAccounts ?? [])}
+                  paused={isGoalPaused(goal, pausedGoalIds)}
                   onContribute={handleContribute}
                   onEdit={handleEdit}
                   onDelete={handleDelete}
                   onShare={handleShare}
+                  onPause={handlePauseGoal}
+                  onResume={handleResumeGoal}
                 />
               </motion.div>
             ))}
@@ -652,10 +801,13 @@ export function GoalsScreen({
                   reducedMotion={prefersReducedMotion}
                   monthlyIncome={monthlyIncome}
                   linkedAccount={getLinkedAccountForGoal(goal, savingsAccounts ?? [])}
+                  paused={isGoalPaused(goal, pausedGoalIds)}
                   onContribute={handleContribute}
                   onEdit={handleEdit}
                   onDelete={handleDelete}
                   onShare={handleShare}
+                  onPause={handlePauseGoal}
+                  onResume={handleResumeGoal}
                 />
               </motion.div>
             ))}
@@ -957,6 +1109,7 @@ export function GoalsScreen({
         mode={goalSheet?.mode ?? "create"}
         goal={goalSheet?.goal ?? null}
         savingsAccounts={savingsAccounts}
+        monthlyIncome={monthlyIncome}
         onClose={closeGoalSheet}
         onCreate={onCreateGoal}
         onUpdate={onUpdateGoal}

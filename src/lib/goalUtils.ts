@@ -1,4 +1,5 @@
 import type { Goal } from '@/types'
+import type { IllustrationName } from '@/components/ui/illustrations/Illustration'
 
 // ============================================================================
 // Goal Utilities — Pure Functions
@@ -32,4 +33,17 @@ export function goalProgress(goal: Goal): number {
  */
 export function isGoalComplete(goal: Goal): boolean {
   return goal.targetAmount > 0 && goal.currentAmount >= goal.targetAmount
+}
+
+/** Whether a goal is paused according to the provided local preference IDs. */
+export function isGoalPaused(goal: Goal, pausedIds: string[]): boolean {
+  return pausedIds.includes(goal.id)
+}
+
+/** Resolve display art for goal categories with reliable type or emoji signals. */
+export function resolveGoalIllustration(goal: Goal): IllustrationName | null {
+  if (goal.type === 'emergency_fund') return 'goal:emergency-fund'
+  if (goal.emoji === '✈️' || goal.emoji === '🏖️') return 'goal:travel'
+  if (goal.emoji === '📱' || goal.emoji === '💻' || goal.emoji === '🎮') return 'goal:tech'
+  return null
 }

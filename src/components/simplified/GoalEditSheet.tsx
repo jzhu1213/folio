@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useRef, useCallback } from "react"
+import { useState, useEffect, useRef, useCallback, useMemo } from "react"
 import { motion } from 'motion/react'
 import { springs, timings, useReducedMotion } from "@/lib/animations"
 import { BottomSheet } from "@/components/ui/BottomSheet"
@@ -11,6 +11,7 @@ import type { GoalFormData } from "./GoalsScreen"
 import { FONT_FAMILY, spacing, typography, fontWeights } from '@/styles/typography'
 import { shadows, fills, colorRamp, HORIZONTAL_PADDING } from "@/styles/shared"
 import { radius } from "@/styles/surfaces"
+import { computeDeadlineFeasibility } from "@/lib/goalDeadlineUtils"
 
 // ============================================================================
 // Config
@@ -31,6 +32,8 @@ interface GoalEditSheetProps {
   goal: Goal | null
   /** Available savings/investment accounts to link (optional). */
   savingsAccounts?: SavingsAccount[]
+  /** Monthly income used to assess whether a target-date plan is feasible. */
+  monthlyIncome?: number
   /** Close the sheet without saving. */
   onClose: () => void
   /** Create a new goal. Resolves to the created goal, or null on failure. */
@@ -67,7 +70,7 @@ function sanitizeName(raw: string): string {
  *
  * Validates: Requirements 12.4
  */
-export function GoalEditSheet({ isOpen, mode, goal, savingsAccounts, onClose, onCreate, onUpdate }: GoalEditSheetProps) {
+export function GoalEditSheet({ isOpen, mode, goal, savingsAccounts, monthlyIncome = 0, onClose, onCreate, onUpdate }: GoalEditSheetProps) {
   const { prefersReducedMotion } = useReducedMotion()
   const nameRef = useRef<HTMLInputElement>(null)
 
@@ -125,6 +128,18 @@ export function GoalEditSheet({ isOpen, mode, goal, savingsAccounts, onClose, on
 
   const trimmedName = name.trim()
   const parsedTarget = parseFloat(targetAmount)
+  const deadlineInfo = useMemo(() => {
+    if (!(parsedTarget > 0) || !targetDate) return null
+
+    return computeDeadlineFeasibility(
+      {
+        currentAmount: mode === "edit" ? goal?.currentAmount ?? 0 : 0,
+        targetAmount: parsedTarget,
+        targetDate,
+      },
+      monthlyIncome
+    )
+  }, [goal?.currentAmount, mode, monthlyIncome, parsedTarget, targetDate])
   const canSubmit =
     trimmedName.length > 0 && !!parsedTarget && parsedTarget > 0 && parsedTarget <= MAX_TARGET && !submitting
 
@@ -319,7 +334,7 @@ export function GoalEditSheet({ isOpen, mode, goal, savingsAccounts, onClose, on
               <p style={{ fontSize: typography['body-sm'].fontSize, fontWeight: fontWeights.semibold, color: "var(--muted)", marginBottom: spacing.xs }}>
                 Target date <span style={{ fontWeight: fontWeights.regular }}>(optional)</span>
               </p>
-              <div style={{ display: "flex", alignItems: "center", gap: spacing.sm, marginBottom: 28 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: spacing.sm, marginBottom: deadlineInfo || (parsedTarget > 0 && !targetDate) ? spacing.sm : 28 }}>
                 <input
                   type="date"
                   value={targetDate}
@@ -363,6 +378,41 @@ export function GoalEditSheet({ isOpen, mode, goal, savingsAccounts, onClose, on
                   </button>
                 )}
               </div>
+
+              {deadlineInfo && (
+                <div
+                  aria-live="polite"
+                  style={{
+                    background: deadlineInfo.feasible ? fills[2] : colorRamp.warning[100],
+                    border: deadlineInfo.feasible ? `1px solid ${fills[4]}` : `1px solid ${colorRamp.warning[200]}`,
+                    borderRadius: radius.control,
+                    marginBottom: spacing.lg,
+                    padding: spacing.sm,
+                  }}
+                >
+                  <p
+                    style={{
+                      color: deadlineInfo.feasible ? "var(--text)" : "var(--warning)",
+                      fontSize: typography.title.fontSize,
+                      fontWeight: fontWeights.semibold,
+                      fontVariantNumeric: "tabular-nums",
+                      lineHeight: typography.title.lineHeight,
+                      marginBottom: spacing.xxs,
+                    }}
+                  >
+                    ${deadlineInfo.requiredMonthly.toLocaleString("en-US", { maximumFractionDigits: 0 })}/month
+                  </p>
+                  <p style={{ color: deadlineInfo.feasible ? "var(--sub)" : "var(--warning)", fontSize: typography["body-sm"].fontSize, lineHeight: 1.5 }}>
+                    {deadlineInfo.message}
+                  </p>
+                </div>
+              )}
+
+              {parsedTarget > 0 && !targetDate && (
+                <p style={{ color: "var(--muted)", fontSize: typography["body-sm"].fontSize, marginBottom: spacing.lg }}>
+                  Add a target date to get a suggested monthly amount
+                </p>
+              )}
 
               {/* ── Link to investment account (optional, progressive disclosure) ── */}
               {savingsAccounts && savingsAccounts.length > 0 && (
